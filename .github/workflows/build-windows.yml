@@ -17,25 +17,24 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 22
-          cache: npm
 
       - name: Install dependencies
-        run: npm ci
+        run: npm install --no-audit --no-fund
 
       - name: Run unit tests
-        run: npx --yes tsx --test src/utils/readerLogic.test.ts
+        run: npx --yes tsx --test src/utils/readerLogic.test.ts src/utils/searchLogic.test.ts
 
       - name: Build production bundle
         run: npm run build
 
       - name: Upload Web dist artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: pdf-viewer-web-dist
           path: dist/
@@ -45,7 +44,7 @@ jobs:
     runs-on: windows-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Verify embedded PDF logo icon exists
         shell: pwsh
@@ -62,10 +61,10 @@ jobs:
 
       - name: Cache Dear ImGui & MuPDF dependencies
         id: cache-deps
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: native/third_party
-          key: windows-imgui-1.91.8-mupdf-1.25.2-mt-v2
+          key: windows-imgui-1.91.8-mupdf-1.25.2-md-v3
 
       - name: Fetch Dear ImGui & MuPDF source
         if: steps.cache-deps.outputs.cache-hit != 'true'
@@ -75,24 +74,18 @@ jobs:
           git clone --depth 1 --branch v1.91.8 https://github.com/ocornut/imgui.git native/third_party/imgui
           git clone --depth 1 --recursive --branch 1.25.2 https://github.com/ArtifexSoftware/mupdf.git native/third_party/mupdf
 
-      - name: Build MuPDF static libs (/MT Release x64)
+      - name: Build MuPDF static libs (/MD Release x64)
         if: steps.cache-deps.outputs.cache-hit != 'true'
         shell: pwsh
         run: |
           $win32Dir = "native/third_party/mupdf/platform/win32"
-          $targets = @()
-          foreach ($t in @("libthirdparty", "libresources", "libfonts", "libmupdf")) {
-            if (Test-Path "$win32Dir/$t.vcxproj") {
-              $targets += $t
-            }
+          if (-not (Test-Path "$win32Dir/libmupdf.vcxproj")) {
+            throw "Missing $win32Dir/libmupdf.vcxproj"
           }
-          if ($targets.Count -eq 0) {
-            throw "No MuPDF vcxproj targets found in $win32Dir"
-          }
-          $targetArg = "/t:" + ($targets -join ";")
-          Write-Host "Building MuPDF MSBuild targets: $($targets -join ', ')"
+          # Disable WholeProgramOptimization (/GL) so libmupdf.lib links cleanly
+          # even if the runner's CMake MSVC toolset differs from v142.
           Push-Location "native/third_party/mupdf"
-          msbuild platform\win32\mupdf.sln /p:Configuration=Release /p:Platform=x64 /p:RuntimeLibrary=MultiThreaded /m $targetArg
+          msbuild platform\win32\mupdf.sln /p:Configuration=Release /p:Platform=x64 /p:WholeProgramOptimization=false /m /t:libmupdf
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Pop-Location
           Write-Host "Built MuPDF libs:"
@@ -109,6 +102,20 @@ jobs:
             throw "Expected native/build/Release/PDFViewer.exe was not produced"
           }
 
+          # Copy app-local VC++ runtime DLLs alongside PDFViewer.exe for clean machines.
+          if ($env:VCToolsRedistDir) {
+            $crtDirs = Get-ChildItem -Path "$env:VCToolsRedistDir\x64" -Directory -Filter "Microsoft.VC*.CRT" -ErrorAction SilentlyContinue
+            foreach ($dir in $crtDirs) {
+              foreach ($dll in @("vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll")) {
+                $src = Join-Path $dir.FullName $dll
+                if (Test-Path $src) {
+                  Copy-Item $src "native/build/Release/$dll" -Force
+                  Write-Host "Bundled $dll from $($dir.FullName)"
+                }
+              }
+            }
+          }
+
       - name: Package Windows Installer (PDF-VIEWER-Setup-x64.exe)
         shell: pwsh
         run: |
@@ -120,20 +127,22 @@ jobs:
           }
 
       - name: Upload Windows Setup Installer EXE
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: PDF-VIEWER-Setup-x64
           path: native/dist/PDF-VIEWER-Setup-x64.exe
 
       - name: Upload Portable EXE
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: PDF-VIEWER-Portable-x64
-          path: native/build/Release/PDFViewer.exe
+          path: |
+            native/build/Release/PDFViewer.exe
+            native/build/Release/*.dll
 
       - name: Attach Installers to GitHub Release (on tag push)
         if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           files: |
             native/dist/PDF-VIEWER-Setup-x64.exe

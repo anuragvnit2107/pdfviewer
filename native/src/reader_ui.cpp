@@ -1,7 +1,13 @@
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+
 #include "reader_ui.h"
 #include "theme.h"
 
-#define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <commdlg.h>
 #include <shellapi.h>
@@ -9,6 +15,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 
@@ -243,7 +250,7 @@ void ReaderUI::draw_sidebar(float height) {
                 const PageEntry* thumb = engine_.get_or_render_thumbnail(i, 136);
                 bool active = (i + 1 == current_page_);
                 if (active) ImGui::PushStyleColor(ImGuiCol_ChildBg, p.active_peach);
-                ImGui::BeginChild(i + 1, ImVec2(kSidebarWidth - 20.0f, 196.0f), false);
+                ImGui::BeginChild(static_cast<ImGuiID>(i + 1), ImVec2(kSidebarWidth - 20.0f, 196.0f), false);
                 if (thumb && thumb->srv) {
                     float draw_w = 136.0f;
                     float draw_h = draw_w * (static_cast<float>(thumb->height) / thumb->width);

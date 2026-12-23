@@ -106,7 +106,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int) {
         GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_DEFAULTCOLOR));
 
     WNDCLASSEXW wc = { sizeof(wc), CS_CLASSDC, WndProc, 0, 0, hInstance,
-        hIconBig, LoadCursorW(nullptr, IDC_ARROW), nullptr, nullptr, L"PDFViewerWindow", hIconSmall };
+        hIconBig, LoadCursorW(nullptr, MAKEINTRESOURCEW(32512)), nullptr, nullptr, L"PDFViewerWindow", hIconSmall };
     RegisterClassExW(&wc);
 
     HWND hwnd = CreateWindowW(wc.lpszClassName, L"PDF VIEWER",

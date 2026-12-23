@@ -38,6 +38,8 @@ Name: "associatepdf"; Description: "Register {#MyAppName} as a .pdf viewer (appe
 
 [Files]
 Source: "..\build\Release\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\build\Release\vcruntime140*.dll"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
+Source: "..\build\Release\msvcp140*.dll"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
 Source: "..\resources\app.ico"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
