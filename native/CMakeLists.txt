@@ -1,0 +1,58 @@
+cmake_minimum_required(VERSION 3.20)
+project(PDFViewer LANGUAGES CXX RC)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+# Match MuPDF's static CRT build (/MT on Windows MSVC).
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+
+set(IMGUI_DIR "${CMAKE_SOURCE_DIR}/third_party/imgui")
+set(MUPDF_DIR "${CMAKE_SOURCE_DIR}/third_party/mupdf")
+set(MUPDF_LIB_DIR "${MUPDF_DIR}/platform/win32/x64/Release")
+
+add_executable(PDFViewer WIN32
+    src/main.cpp
+    src/pdf_engine.cpp
+    src/reader_ui.cpp
+    resources/app.rc
+    "${IMGUI_DIR}/imgui.cpp"
+    "${IMGUI_DIR}/imgui_draw.cpp"
+    "${IMGUI_DIR}/imgui_tables.cpp"
+    "${IMGUI_DIR}/imgui_widgets.cpp"
+    "${IMGUI_DIR}/backends/imgui_impl_win32.cpp"
+    "${IMGUI_DIR}/backends/imgui_impl_dx11.cpp"
+)
+
+target_include_directories(PDFViewer PRIVATE
+    src
+    resources
+    "${IMGUI_DIR}"
+    "${IMGUI_DIR}/backends"
+    "${MUPDF_DIR}/include"
+)
+
+target_link_directories(PDFViewer PRIVATE
+    "${MUPDF_LIB_DIR}"
+)
+
+# Link libmupdf and companion static libs emitted by MuPDF's win32 solution.
+set(MUPDF_LINK_LIBS libmupdf)
+foreach(_lib libthirdparty libresources libfonts libpkcs7)
+    if(EXISTS "${MUPDF_LIB_DIR}/${_lib}.lib")
+        list(APPEND MUPDF_LINK_LIBS "${_lib}")
+    endif()
+endforeach()
+
+target_link_libraries(PDFViewer PRIVATE
+    ${MUPDF_LINK_LIBS}
+    d3d11
+    dxgi
+    comdlg32
+    shell32
+)
+
+# Prevent MSVC from looking for a missing manifest / keep crisp Per-Monitor DPI support.
+if(MSVC)
+    target_compile_options(PDFViewer PRIVATE /utf-8 /W3)
+endif()

@@ -1,0 +1,140 @@
+name: Build PDF VIEWER (Web + Windows Installer)
+
+on:
+  push:
+    branches: [ main, master ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-web:
+    name: Build Web Preview (React + Vite)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run unit tests
+        run: npx --yes tsx --test src/utils/readerLogic.test.ts
+
+      - name: Build production bundle
+        run: npm run build
+
+      - name: Upload Web dist artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pdf-viewer-web-dist
+          path: dist/
+
+  build-windows-installer:
+    name: Build Windows App & Setup Installer (x64)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify embedded PDF logo icon exists
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "native/resources/app.ico")) {
+            throw "Missing native/resources/app.ico"
+          }
+          Write-Host "Found native/resources/app.ico ($((Get-Item 'native/resources/app.ico').Length) bytes)"
+
+      - name: Setup MSVC Developer Prompt
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Cache Dear ImGui & MuPDF dependencies
+        id: cache-deps
+        uses: actions/cache@v4
+        with:
+          path: native/third_party
+          key: windows-imgui-1.91.8-mupdf-1.25.2-mt-v2
+
+      - name: Fetch Dear ImGui & MuPDF source
+        if: steps.cache-deps.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path native/third_party | Out-Null
+          git clone --depth 1 --branch v1.91.8 https://github.com/ocornut/imgui.git native/third_party/imgui
+          git clone --depth 1 --recursive --branch 1.25.2 https://github.com/ArtifexSoftware/mupdf.git native/third_party/mupdf
+
+      - name: Build MuPDF static libs (/MT Release x64)
+        if: steps.cache-deps.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          $win32Dir = "native/third_party/mupdf/platform/win32"
+          $targets = @()
+          foreach ($t in @("libthirdparty", "libresources", "libfonts", "libmupdf")) {
+            if (Test-Path "$win32Dir/$t.vcxproj") {
+              $targets += $t
+            }
+          }
+          if ($targets.Count -eq 0) {
+            throw "No MuPDF vcxproj targets found in $win32Dir"
+          }
+          $targetArg = "/t:" + ($targets -join ";")
+          Write-Host "Building MuPDF MSBuild targets: $($targets -join ', ')"
+          Push-Location "native/third_party/mupdf"
+          msbuild platform\win32\mupdf.sln /p:Configuration=Release /p:Platform=x64 /p:RuntimeLibrary=MultiThreaded /m $targetArg
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Pop-Location
+          Write-Host "Built MuPDF libs:"
+          Get-ChildItem "$win32Dir/x64/Release" -Filter *.lib | Select-Object Name, Length
+
+      - name: Configure & Build PDFViewer.exe
+        shell: pwsh
+        run: |
+          cmake -S native -B native/build -A x64
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build native/build --config Release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Test-Path "native/build/Release/PDFViewer.exe")) {
+            throw "Expected native/build/Release/PDFViewer.exe was not produced"
+          }
+
+      - name: Package Windows Installer (PDF-VIEWER-Setup-x64.exe)
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" native\installer\pdf-viewer-setup.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Test-Path "native/dist/PDF-VIEWER-Setup-x64.exe")) {
+            throw "Expected native/dist/PDF-VIEWER-Setup-x64.exe was not produced"
+          }
+
+      - name: Upload Windows Setup Installer EXE
+        uses: actions/upload-artifact@v4
+        with:
+          name: PDF-VIEWER-Setup-x64
+          path: native/dist/PDF-VIEWER-Setup-x64.exe
+
+      - name: Upload Portable EXE
+        uses: actions/upload-artifact@v4
+        with:
+          name: PDF-VIEWER-Portable-x64
+          path: native/build/Release/PDFViewer.exe
+
+      - name: Attach Installers to GitHub Release (on tag push)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            native/dist/PDF-VIEWER-Setup-x64.exe
+            native/build/Release/PDFViewer.exe

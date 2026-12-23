@@ -1,0 +1,6 @@
+{
+  "name": "Evince MuPDF Studio",
+  "description": "Lightweight Evince-style PDF reader prototype with Blue Light Filter, dark mode, real PDF loading, and a complete downloadable C++17, MuPDF, Dear ImGui (DirectX 11) source project.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
